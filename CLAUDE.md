@@ -50,6 +50,7 @@ The family binder of saved things. It is one file, `index.html`, with no build s
   - **NFC tags** (for later): a tag holds the same `#bin=<id>` link. **Copy NFC link** on the bin page copies it, and Ben writes it to an NTAG213/215 sticker with an app such as NFC Tools, because iPhones can't write NFC from a web page.
   - Scanning a label with the iPhone camera opens Safari, not the home-screen app, so Safari needs its own sign-in once.
 - **Zoom:** locked (viewport and gesturestart).
+- **Refresh app** (☰ Menu → App): `refreshApp([])` in the first `<script>` clears Cache Storage and any service worker, re-downloads the page and every same-origin file it loaded with `cache: 'reload'`, then reloads with `?fresh=` (removed on load). Login and settings stay. Same helper in every family app.
 
 ## Look
 - It matches Home Board: same colours, system font, sheets, ☰ menu.
