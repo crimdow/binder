@@ -32,6 +32,7 @@ The family binder of saved things. It is one file, `index.html`, with no build s
   - **iPhone "Add to Binder" shortcut:** Run JavaScript on a Safari page (the script comes from ☰ → Copy shortcut script), then Open URLs.
   - **"Add To Places" shortcut** (for the Google Maps / Google app): Text(Shortcut Input) → URL Encode → Text `https://binder.jermins.com/#add&u=` + URL Encoded Text → Open URLs. No JavaScript step, because the Maps app shares a URL, not a Safari page.
   - **Laptop bookmark:** it POSTs a form to `/api/binder/clip-form`. postMessage is blocked by PocketBase's COOP header.
+  - **Text files (.txt):** Upload (and the editor's attach button) accept them. Each becomes a lyrics/story/tab clipping with the file's text as `body`, not an attachment, whatever "Add as" says. Title comes from the file name ("Artist - Song.txt" fills both), or from optional first lines `Title:` and `By:` (also `Artist:`/`Author:`).
   - **Deep links:** `#add&t=&u=&x=`, `#add&clip=<inbox id>`, `#lyrics` and the other section names.
 - **Google Maps lookup** (`/api/binder/place-link`):
   - It resolves short links with `curl` via `$os.cmd`, one hop at a time. It strips `?g_st=…`, because that makes Google return an "open in app" page, and it asks as desktop Chrome.

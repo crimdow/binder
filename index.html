@@ -511,7 +511,7 @@ html,body{touch-action:manipulation}   /* no double-tap zoom */
         <span class="status" id="status">Opening your binder…</span>
       </div>
       <div class="nav">
-        <button class="round" id="upBtn" aria-label="Upload sheet music or photos" hidden>
+        <button class="round" id="upBtn" aria-label="Upload sheet music, photos or text files" hidden>
           <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
         </button>
         <button class="round" id="moreBtn" aria-label="Menu: tabs, appearance and shortcuts">
@@ -985,8 +985,8 @@ else try{
       <button type="button" data-t="stories" id="ut-stories">Story</button>
       <button type="button" data-t="chords" id="ut-chords">Tabs</button>
     </div>
-    <h3>Add as</h3>
-    <div class="seg" style="grid-template-columns:1fr 1fr">
+    <h3 id="upModeH">Add as</h3>
+    <div class="seg" id="upModeSeg" style="grid-template-columns:1fr 1fr">
       <button type="button" id="um-each">One per file</button>
       <button type="button" id="um-one">One clipping</button>
     </div>
@@ -1002,7 +1002,7 @@ else try{
     <div class="hint" id="upNote"></div>
   </div>
 </div>
-<input type="file" id="filePick" accept="application/pdf,image/png,image/jpeg,image/gif,image/webp,.pdf,.png,.jpg,.jpeg,.gif,.webp" multiple hidden>
+<input type="file" id="filePick" accept="application/pdf,image/png,image/jpeg,image/gif,image/webp,text/plain,.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt" multiple hidden>
 
 <div class="undo" id="undo" hidden><span id="undoTxt"></span><button id="undoBtn">Undo</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -2350,12 +2350,25 @@ function autoFill(){
 
 /* ---------- files: upload, render, clean up ---------- */
 let assets = null;
-const ACCEPT = {pdf:'application/pdf', png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp'};
+const ACCEPT = {pdf:'application/pdf', png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp', txt:'text/plain'};
 const OKTYPES = Object.values(ACCEPT);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function fileType(f){ if(OKTYPES.includes(f.type)) return f.type; return ACCEPT[(f.name.split('.').pop()||'').toLowerCase()] || null }
 function fmtSize(n){ return n > 1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1, Math.round(n/1024))+' KB' }
-function badge(t){ return t==='application/pdf' ? 'PDF' : 'IMG' }
+function badge(t){ return t==='application/pdf' ? 'PDF' : t==='text/plain' ? 'TXT' : 'IMG' }
+/* text files (.txt) come in as words, not attachments. Optional first lines "Title: …" and "By: …" (or Artist:/Author:), then the text. */
+const isText = f => fileType(f)==='text/plain';
+async function readText(f){
+  const lines = (await f.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');
+  const t = titleFromName(f.name), out = {title:t.title, by:t.by, body:''};
+  let m;
+  while(lines.length && (m = lines[0].match(/^\s*(title|by|artist|author)\s*:\s*(.*)$/i))){
+    if(m[1].toLowerCase()==='title'){ if(m[2].trim()) out.title = m[2].trim() } else out.by = m[2].trim();
+    lines.shift();
+  }
+  out.body = lines.join('\n').replace(/^\s*\n/,'').replace(/\s+$/,'');
+  return out;
+}
 function titleFromName(n){
   const b = n.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim();
   const m = b.match(/^(.+?)\s+[-–—]\s+(.+)$/);
@@ -2368,7 +2381,7 @@ function filesLabel(files){
 }
 function upErr(e, name){
   const c = e?.code;
-  if(c==='unsupported_type') return name+': use PDF, JPG, PNG, GIF or WebP.';
+  if(c==='unsupported_type') return name+': use PDF, JPG, PNG, GIF, WebP or TXT.';
   if(c==='too_large') return name+' is over 20 MB.';
   if(c==='quota_or_state') return 'File storage is full. Delete some uploads first.';
   if(c==='rate_limited') return 'Too many uploads at once. Wait a moment, then try again.';
@@ -2377,7 +2390,7 @@ function upErr(e, name){
 }
 async function uploadOne(f){
   const type = fileType(f);
-  if(!type) throw {code:'unsupported_type'};
+  if(!type || type==='text/plain') throw {code:'unsupported_type'};
   if(f.size > 20*1048576) throw {code:'too_large'};
   const r = await assets.upload(f, {type});
   return {id:r.id, type, name:f.name, size:f.size, path:r.path};
@@ -2495,6 +2508,17 @@ function fileRow(name, type, sub, isErr, onRemove){
   return li;
 }
 async function attachFiles(list){
+  for(const file of sortFiles(list).filter(isText)){
+    try{
+      const t = await readText(file);
+      if(!$('fTitle').value.trim()) $('fTitle').value = t.title;
+      if(!$('fBy').value.trim() && t.by) $('fBy').value = t.by;
+      const cur = $('fBody').value.replace(/\s+$/,'');
+      $('fBody').value = cur ? cur+'\n\n'+t.body : t.body;
+      $('fBody').dispatchEvent(new Event('input'));
+    }catch{ toast('Couldn’t read '+file.name) }
+  }
+  list = [...list].filter(f => !isText(f));
   for(const file of sortFiles(list)){
     const row = {name:file.name, type:fileType(file)||'', size:file.size, pending:true};
     S.edFiles.push(row); paintEdFiles();
@@ -2524,10 +2548,14 @@ function paintUpSheet(){
   $('um-one').setAttribute('aria-pressed', String(UP.mode==='one'));
   document.body.dataset.type = UP.type;
   $('upByLbl').textContent = TYPES[UP.type].who;
-  $('upTitleRow').hidden = $('upByRow').hidden = UP.mode!=='one';
-  $('upModeHint').textContent = UP.mode==='each'
+  const allText = UP.files.every(isText), someText = UP.files.some(isText);
+  $('upModeH').hidden = $('upModeSeg').hidden = allText;
+  $('upTitleRow').hidden = $('upByRow').hidden = allText || UP.mode!=='one';
+  $('upModeHint').textContent = allText
+    ? 'Each text file becomes its own clipping with its words, titled from its file name (or a “Title:” line). A “By:” line fills in the '+TYPES[UP.type].who.toLowerCase()+'.'
+    : (someText ? 'Text files always become their own clippings. ' : '') + (UP.mode==='each'
     ? 'Each file becomes its own clipping, titled from its file name. “Artist - Song.pdf” fills in both.'
-    : 'All files become pages of one clipping, in file-name order.';
+    : 'All PDFs and photos become pages of one clipping, in file-name order.');
   $('upTitle').textContent = UP.files.length+' file'+(UP.files.length>1?'s':'');
   const dl = $('genreList'); dl.textContent='';
   genresFor(UP.type).forEach(g=>{ const o=document.createElement('option'); o.value=g; dl.appendChild(o) });
@@ -2545,8 +2573,15 @@ async function runUpload(){
   const done = [], uploaded = [];
   let fails = 0, n = 0;
   for(const f of UP.files){
-    f._state = 'Uploading…'; f._err = false; paintUpSheet();
+    f._state = isText(f) ? 'Adding…' : 'Uploading…'; f._err = false; paintUpSheet();
     try{
+      if(isText(f)){
+        const t = await readText(f), now = Date.now();
+        await store.save({type, title:t.title, by:t.by, genre, src:'', body:t.body, files:[], added:now, updated:now});
+        f._state = 'Added'; done.push(f);
+        n++; $('upBar').style.width = Math.round(n/total*100)+'%'; paintUpSheet();
+        continue;
+      }
       const up = await uploadOne(f);
       uploaded.push(up);
       if(UP.mode==='each'){
@@ -2566,7 +2601,8 @@ async function runUpload(){
   }
   UP.busy = false; $('upGo').disabled = false;
   S.type = type; ls.set('type', type); S.genre[type] = 'All';
-  if(!fails){ closeUpSheet(); render(); toast('Added '+(UP.mode==='one' ? '1 clipping' : done.length+' clipping'+(done.length>1?'s':''))+' to '+TYPES[type].label) }
+  const added = done.filter(isText).length + (UP.mode==='one' ? (uploaded.length ? 1 : 0) : done.filter(f => !isText(f)).length);
+  if(!fails){ closeUpSheet(); render(); toast('Added '+added+' clipping'+(added===1?'':'s')+' to '+TYPES[type].label) }
   else { UP.files = UP.files.filter(f => f._err); UP.files.forEach(f => { f._state = 'Failed — tap Add to retry' }); paintUpSheet(); render() }
 }
 
